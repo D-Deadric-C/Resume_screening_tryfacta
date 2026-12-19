@@ -71,7 +71,7 @@ def test_knockouts_case_insensitive():
                              {"type": "clearance", "value": "secret"}], creds, 5)
     assert ok
     ok, reasons = check_knockouts([{"type": "clearance", "value": "top secret"}], creds, 5)
-    assert not ok and "Clearance" in reasons[0]
+    assert not ok and reasons[0] == "Needs top secret clearance or higher; resume shows Secret"
 
 
 def test_md_state_not_read_as_physician_license():
@@ -104,3 +104,21 @@ def test_aprn_np_md_state():
     from app.services.credentials import extract_credentials
     creds = extract_credentials("APRN-NP License, MD, License # [LICENSE-NO], expires 06/2028")
     assert [(c.name, c.state) for c in creds] == [("APRN-NP", "MD")]
+
+
+def test_rubric_score_formula():
+    from app.services.llm_rerank import rubric_score
+    job = {"requirements": [{"text": "A", "kind": "must"}, {"text": "B", "kind": "must"}, {"text": "C", "kind": "nice"}]}
+    top = {"requirements": [{"requirement": "A", "level": 3}, {"requirement": "B", "level": 3},
+                            {"requirement": "C", "level": 3}], "depth": 4}
+    assert rubric_score(job, top) == 100
+    mid = {"requirements": [{"requirement": "a", "level": 2}, {"requirement": "B", "level": 1}], "depth": 2}
+    assert rubric_score(job, mid) == 45   # 70*0.5 + 10*0 (C missing = 0) + 20*0.5
+
+
+def test_rubric_score_handles_echoed_tags():
+    from app.services.llm_rerank import rubric_score
+    job = {"requirements": [{"text": "ICU nursing", "kind": "must"}, {"text": "Epic", "kind": "nice"}]}
+    a = {"requirements": [{"requirement": "[MUST] ICU nursing", "level": 3},
+                          {"requirement": "[NICE] Epic", "level": 3}], "depth": 4}
+    assert rubric_score(job, a) == 100

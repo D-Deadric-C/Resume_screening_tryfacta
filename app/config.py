@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     llm_model: str = "gemini-3.5-flash-lite"
     gemini_api_key: str = ""
     llm_max_workers: int = 3
+    llm_max_wait_s: float = 25    # per candidate; over budget -> rubric fallback (keeps demos fast)
     llm_top_n: int = 50          # LLM reviews the top N of the shortlist (50 = whole shortlist)
 
     w_llm: float = 0.4

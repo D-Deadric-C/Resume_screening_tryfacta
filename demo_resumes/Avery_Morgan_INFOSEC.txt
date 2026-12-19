@@ -1,0 +1,35 @@
+Avery Morgan
+918 Fairfax Drive, Arlington, VA 22203
+avery.morgan.sec@example.com | (703) 555-0164
+
+Work authorization: U.S. Citizen
+Security Clearance: Top Secret clearance (active)
+Veterans' Preference: none
+
+SUMMARY
+Federal cybersecurity specialist with 9 years of RMF, NIST 800-53 and continuous monitoring experience.
+
+WORK EXPERIENCE
+IT Specialist (INFOSEC), GS-2210-13 | Department of Veterans Affairs | Apr 2021 - Present
+Hours per week: 40 | Salary: $132,000 per year
+Supervisor: Dana Brooks, (202) 555-0110; may contact
+Duties and accomplishments:
+- Led Risk Management Framework assessment and authorization for 18 systems, obtaining ATO for each
+- Implemented and assessed NIST SP 800-53 Rev 5 security controls; maintained FISMA compliance reporting
+- Ran Splunk SIEM monitoring and Tenable Nessus vulnerability scanning; tracked and closed 300+ POA&Ms
+- Secured AWS GovCloud workloads with GuardDuty, Security Hub and hardened IAM policies
+
+Information Security Analyst, GS-2210-12 | Department of Homeland Security | Jan 2017 - Mar 2021
+Hours per week: 40 | Salary: $104,000 per year
+Supervisor: Lee Turner, (202) 555-0133; may contact
+Duties and accomplishments:
+- Prepared RMF A&A packages (SSP, SAR, POA&M) supporting ATO decisions
+- Mapped NIST SP 800-53 controls and performed continuous monitoring for 25 FISMA systems
+- Triaged SIEM alerts and coordinated vulnerability remediation with system owners
+
+CERTIFICATIONS
+CISSP, ISC2, expires 10/2028
+CompTIA Security+ CE, expires 05/2028
+
+EDUCATION
+B.S. Cybersecurity - George Mason University

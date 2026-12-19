@@ -39,9 +39,12 @@ def check_knockouts(knockouts: list[dict], creds: list, total_years: float,
             if need is None:
                 reasons.append(f"Unknown clearance level in job: {v}")
                 continue
-            have = max((CLEARANCE_RANK.get(c.name, 0) for c in creds if c.kind == "clearance"), default=0)
+            held = [c.name for c in creds if c.kind == "clearance"]
+            have = max((CLEARANCE_RANK.get(n, 0) for n in held), default=0)
             if have < need:
-                reasons.append(f"Clearance below required level: {v}")
+                best = max(held, key=lambda n: CLEARANCE_RANK.get(n, 0)) if held else None
+                reasons.append(f"Needs {v} clearance or higher; resume shows {best}" if best
+                               else f"Needs {v} clearance or higher; no clearance stated")
         elif t == "citizenship":
             if not any(c.kind == "citizenship" for c in creds):
                 reasons.append("US citizenship not stated (required for this federal role)")

@@ -103,7 +103,9 @@ def run_screening(db: Session, job: Job, actor: str = "system") -> dict:
         chunks = chunk_resume(ident["blinded_text"], s.max_chunk_tokens)
         ko_pass, ko_reasons = check_knockouts(job.knockouts or [], creds, c.total_years)
         badges = verify(creds, chunks, ident, ident["blinded_text"])
-        enriched.append({**r, "code": c.code, "total_years": c.total_years, "badges": badges,
+        roles = [ch.header.strip("[]") for ch in chunks
+                 if ch.granularity == "unit" and ch.section == "Experience" and ch.role_title]
+        enriched.append({**r, "code": c.code, "total_years": c.total_years, "badges": badges, "roles": roles,
                          "knockout_pass": ko_pass, "knockout_reasons": ko_reasons})
 
     # Knockout passers first, so the LLM budget (top N) goes to candidates who can be hired.

@@ -18,43 +18,71 @@ from app.config import get_settings
 
 log = logging.getLogger(__name__)
 
-RUBRIC_VERSION = "rubric-v1"
+RUBRIC_VERSION = "rubric-v2"
 MET_THRESHOLD = 0.68
 
-SYSTEM_PROMPT = """You are a fair, evidence-based screening assistant for US federal and healthcare hiring.
-You score ONE blinded candidate against a job's requirements using a fixed rubric.
+SYSTEM_PROMPT = """You are a strict, evidence-based screening assistant for US federal and healthcare hiring.
+You rate ONE blinded candidate against a job's requirements. You do NOT give an overall score:
+the system computes it from your ratings with a fixed formula.
 
 Rules:
-- Use ONLY the evidence chunks provided. Do not assume skills that are not shown.
-- Cite the chunk_id that supports each requirement you mark as met.
+- Use ONLY the evidence chunks and role history provided. Do not assume skills that are not shown.
 - Ignore anything that could indicate a protected characteristic (age, gender, race, religion,
   national origin, disability, veteran status, family status). Redacted tokens like [CANDIDATE],
   [YEAR], [AFFILIATION] are intentional; never guess what they hide.
-- Employment gaps are not a negative signal.
-- Verification badges are facts from external checks; a 'failed' badge should lower the score,
-  'info' badges must not.
-- A claim not backed by any job bullet (e.g. a skill only listed, never used) counts as weaker evidence.
+- Employment gaps are not a negative signal. Verification badges are scored separately; ignore them here.
 
-Rubric (score 0-100):
-- 60 pts: must-have requirements met with direct evidence (pro-rated)
-- 20 pts: depth/recency/relevance of experience for this role
-- 10 pts: nice-to-have requirements
-- 10 pts: verification badges (verified credentials, consistent timeline)"""
+For EACH requirement give a level (be strict; most candidates are 1-2, a 3 must be earned):
+  0 = no evidence at all.
+  1 = only listed (skills/summary/certification), or adjacent/related work, not hands-on doing it.
+  2 = hands-on evidence in a job bullet, but limited: one role, under 3 years, or generic wording.
+  3 = hands-on, specific evidence (tools, scale, outcomes) across 2+ roles or 3+ years in a relevant role.
+Cite evidence_chunk_id for levels 2-3.
+
+Then rate depth (0-4) of directly relevant experience for THIS role, from the role history:
+  0 = none; 1 = under 2 years or mostly unrelated roles; 2 = 2-4 years relevant or mixed roles;
+  3 = 4-7 years in directly relevant roles; 4 = 7+ years directly relevant at a senior level."""
 
 
 class RequirementVerdict(BaseModel):
     requirement: str
-    met: bool
-    evidence_chunk_id: int | None = Field(default=None, description="chunk_id that proves it, if met")
+    level: int = Field(ge=0, le=3)
+    evidence_chunk_id: int | None = Field(default=None, description="chunk_id that proves it, for level 2-3")
     note: str
 
 
 class LLMAssessment(BaseModel):
-    score: int = Field(ge=0, le=100)
     requirements: list[RequirementVerdict]
+    depth: int = Field(ge=0, le=4)
     strengths: list[str]
     gaps: list[str]
     summary: str
+
+
+def _norm_req(t: str) -> str:
+    """'[MUST] 3+ years ICU' -> '3+ years icu' (the LLM sometimes echoes the prompt's tag)."""
+    return re.sub(r"^\s*\[(must|nice)\]\s*", "", t, flags=re.I).strip().lower()
+
+
+def _levels_by_requirement(job: dict, a: dict) -> dict:
+    """Map each job requirement text -> the LLM's level. Match on normalised text; if the LLM
+    paraphrased but returned one verdict per requirement, fall back to matching by position."""
+    reqs, verdicts = job["requirements"], a["requirements"]
+    by_text = {_norm_req(v["requirement"]): v["level"] for v in verdicts}
+    out = {r["text"]: by_text[_norm_req(r["text"])] for r in reqs if _norm_req(r["text"]) in by_text}
+    if len(out) < len(reqs) and len(verdicts) == len(reqs):
+        out = {r["text"]: out.get(r["text"], v["level"]) for r, v in zip(reqs, verdicts)}
+    return out
+
+
+def rubric_score(job: dict, a: dict) -> int:
+    """Fixed formula over the LLM's ratings: 70 must-haves + 10 nice-to-haves + 20 depth.
+    Requirements the LLM skipped count as level 0."""
+    levels = _levels_by_requirement(job, a)
+    def avg(kind):
+        rs = [r for r in job["requirements"] if r.get("kind", "must") == kind]
+        return sum(levels.get(r["text"], 0) / 3 for r in rs) / len(rs) if rs else 1.0
+    return round(70 * avg("must") + 10 * avg("nice") + 20 * a["depth"] / 4)
 
 
 def _build_prompt(job: dict, cand: dict) -> str:
@@ -67,11 +95,11 @@ def _build_prompt(job: dict, cand: dict) -> str:
         ev_lines.append(f"<chunk id=\"{e['chunk_id']}\">\n{e['header']}\n{e['chunk_text']}\n</chunk>")
     matches = "\n".join(f"- {e['requirement']} -> closest line (chunk {e['chunk_id']}, similarity {e['similarity']:.2f}): "
                          f"{e.get('matched_text', '')}" for e in cand["evidence"])
-    badges = "\n".join(f"- {b['check']}: {b['status']} - {b['detail']}" for b in cand.get("badges", [])) or "- none"
+    roles = "\n".join(f"- {r}" for r in cand.get("roles", [])) or "- none found"
     return (f"<job title=\"{job['title']}\">\n{job['description'][:3000]}\n\nRequirements:\n{reqs}\n</job>\n\n"
             f"<candidate code=\"{cand['code']}\" computed_total_years=\"{cand.get('total_years')}\">\n"
-            + "\n".join(ev_lines) + f"\n</candidate>\n\n<retrieval_hints>\n{matches}\n</retrieval_hints>\n\n<verification_badges>\n{badges}\n</verification_badges>\n\n"
-            "Score this candidate with the rubric.")
+            + "\n".join(ev_lines) + f"\n</candidate>\n\n<role_history>\n{roles}\n</role_history>\n\n<retrieval_hints>\n{matches}\n</retrieval_hints>\n\n"
+            "Rate each requirement and the depth. Copy each requirement text exactly.")
 
 
 def fallback_assessment(job: dict, cand: dict) -> dict:
@@ -95,10 +123,9 @@ def fallback_assessment(job: dict, cand: dict) -> dict:
         verdicts.append({"requirement": r["text"], "met": met,
                          "evidence_chunk_id": e["chunk_id"] if met else None,
                          "note": "closest line clears the threshold" if met else "closest line below threshold" if e else "no evidence"})
-    from app.services.verification import verification_score
-
-    score = 60 * (met_must / n_must if n_must else 1) + 10 * (met_nice / n_nice if n_nice else 1) \
-        + 20 * min(1.0, (cand.get("total_years") or 0) / 8) + 10 * verification_score(cand.get("badges", []))
+    # Same scale as rubric_score (70 must / 10 nice / 20 depth); verification is fused separately.
+    score = 70 * (met_must / n_must if n_must else 1) + 10 * (met_nice / n_nice if n_nice else 1) \
+        + 20 * min(1.0, (cand.get("total_years") or 0) / 8)
     return {"score": round(score), "requirements": verdicts,
             "strengths": [v["requirement"] for v in verdicts if v["met"]][:4],
             "gaps": [v["requirement"] for v in verdicts if not v["met"]][:4],
@@ -114,18 +141,18 @@ GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:ge
 _GEMINI_SCHEMA = {
     "type": "OBJECT",
     "properties": {
-        "score": {"type": "INTEGER"},
         "requirements": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {
             "requirement": {"type": "STRING"},
-            "met": {"type": "BOOLEAN"},
+            "level": {"type": "INTEGER"},
             "evidence_chunk_id": {"type": "INTEGER", "nullable": True},
             "note": {"type": "STRING"}},
-            "required": ["requirement", "met", "note"]}},
+            "required": ["requirement", "level", "note"]}},
+        "depth": {"type": "INTEGER"},
         "strengths": {"type": "ARRAY", "items": {"type": "STRING"}},
         "gaps": {"type": "ARRAY", "items": {"type": "STRING"}},
         "summary": {"type": "STRING"},
     },
-    "required": ["score", "requirements", "strengths", "gaps", "summary"],
+    "required": ["requirements", "depth", "strengths", "gaps", "summary"],
 }
 
 
@@ -180,6 +207,7 @@ def assess_one(job: dict, cand: dict) -> dict:
     key = _cache_key(s.llm_model, prompt)
     cached = _cache_get(key)
     if cached:
+        cached["score"] = rubric_score(job, cached)   # formula applied fresh to the saved ratings
         return cached
     body = {
         "systemInstruction": {"parts": [{"text": SYSTEM_PROMPT}]},
@@ -188,13 +216,19 @@ def assess_one(job: dict, cand: dict) -> dict:
                              "responseSchema": _GEMINI_SCHEMA},
     }
     try:
+        # Hard time budget per candidate, so a live screening can never hang on rate limits.
+        deadline = time.monotonic() + s.llm_max_wait_s
         for attempt in range(6):
-            r = httpx.post(GEMINI_URL.format(model=s.llm_model), json=body, timeout=60,
+            left = deadline - time.monotonic()
+            r = httpx.post(GEMINI_URL.format(model=s.llm_model), json=body, timeout=max(5.0, left),
                            headers={"x-goog-api-key": s.gemini_api_key})
             # 429 = quota/rate limit (free tier), 503 = model overloaded: wait and retry.
             if r.status_code not in (429, 503):
                 break
-            time.sleep(_retry_delay(r, attempt))
+            wait = _retry_delay(r, attempt)
+            if time.monotonic() + wait > deadline:
+                break                      # over budget: use the rubric fallback for this one
+            time.sleep(wait)
         if r.status_code != 200:
             log.warning("Gemini API error %s for %s: %s; using fallback", r.status_code, cand["code"], r.text[:200])
             return fallback_assessment(job, cand)
@@ -203,7 +237,9 @@ def assess_one(job: dict, cand: dict) -> dict:
     except (httpx.HTTPError, KeyError, IndexError, ValidationError) as e:
         log.warning("Gemini unavailable or invalid reply for %s (%s); using fallback", cand["code"], type(e).__name__)
         return fallback_assessment(job, cand)
-    out["score"] = max(0, min(100, out["score"]))
+    for v in out["requirements"]:
+        v["met"] = v["level"] >= 2          # UI tick: hands-on evidence
+    out["score"] = rubric_score(job, out)
     out.update(scored_by=s.llm_model, rubric_version=RUBRIC_VERSION)
     _cache_put(key, s.llm_model, out)   # only successful answers are saved
     return out
