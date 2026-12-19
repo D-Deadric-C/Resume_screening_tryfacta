@@ -9,3 +9,4 @@ sample_data/generated/
 CLAUDE.md
 .model_cache/
 .render_db_url
+interview_prep/
