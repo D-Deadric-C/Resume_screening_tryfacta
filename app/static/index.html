@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fair Screening — Tryfacta demo</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <div class="brand"><span class="logo">◆</span> Fair Screening <small>blind · explainable · auditable</small></div>
+  <nav>
+    <button data-tab="jobs" class="active">Jobs</button>
+    <button data-tab="apply">Apply</button>
+    <button data-tab="results">Ranking</button>
+    <button data-tab="bias">Bias audit</button>
+    <button data-tab="audit">Audit log</button>
+  </nav>
+</header>
+
+<main>
+  <!-- JOBS -->
+  <section id="jobs" class="tab active">
+    <div class="grid2">
+      <div class="card">
+        <h2>Post an opening</h2>
+        <form id="jobForm">
+          <label>Title <input name="title" required placeholder="ICU Registered Nurse"></label>
+          <div class="row">
+            <label>State <input name="location_state" maxlength="2" placeholder="MD"></label>
+            <label>Slots <input name="slots" type="number" min="1" value="2"></label>
+          </div>
+          <label>Description <textarea name="description" rows="5" required placeholder="Paste the job description"></textarea></label>
+          <label>Requirements <span class="hint">one per line · prefix <code>nice:</code> for nice-to-have · leave empty to extract from bullets</span>
+            <textarea name="requirements" rows="5" placeholder="3+ years ICU / critical care nursing&#10;Ventilator and drip titration experience&#10;nice: Epic EHR"></textarea></label>
+          <label>Knockouts <span class="hint">one per line: <code>license RN MD</code> · <code>cert ACLS</code> · <code>clearance Secret</code> · <code>citizenship</code> · <code>min_years 3</code></span>
+            <textarea name="knockouts" rows="3" placeholder="license RN MD&#10;cert ACLS"></textarea></label>
+          <button class="primary">Create job</button>
+        </form>
+      </div>
+      <div class="card">
+        <h2>Openings</h2>
+        <div id="jobList"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- APPLY -->
+  <section id="apply" class="tab">
+    <div class="card narrow">
+      <h2>Apply</h2>
+      <form id="applyForm">
+        <label>Opening <select name="job" id="applyJob" required></select></label>
+        <label>Resume (PDF, DOCX or TXT) <input type="file" name="resume" accept=".pdf,.docx,.txt" required></label>
+        <div class="notice">
+          <strong>Notice of AI use.</strong> An automated tool helps rank applications for this role.
+          It never sees your name, contact details, or photo, and a person makes every final decision.
+          You may request an alternative process (human review) instead.
+        </div>
+        <label class="check"><input type="checkbox" name="ai_notice_ack" checked> I have read the notice</label>
+        <label class="check"><input type="checkbox" name="accommodation_requested"> I request human review instead of AI screening (accommodation)</label>
+        <details>
+          <summary>Voluntary self-identification (optional · never used for scoring)</summary>
+          <div class="row">
+            <label>Gender <select name="gender"><option value="">Prefer not to say</option><option>female</option><option>male</option><option>nonbinary</option></select></label>
+            <label>Age band <select name="age_band"><option value="">Prefer not to say</option><option value="under_40">Under 40</option><option value="40_plus">40+</option></select></label>
+          </div>
+          <div class="row">
+            <label>Race / ethnicity <select name="race_ethnicity"><option value="">Prefer not to say</option><option>asian</option><option>black</option><option>hispanic</option><option>white</option><option>two_or_more</option></select></label>
+            <label>Veteran <select name="veteran"><option value="">Prefer not to say</option><option value="yes">Protected veteran</option><option value="no">No</option></select></label>
+            <label>Disability <select name="disability"><option value="">Prefer not to say</option><option value="yes">Yes</option><option value="no">No</option></select></label>
+          </div>
+        </details>
+        <button class="primary">Submit application</button>
+      </form>
+      <div id="applyMsg"></div>
+    </div>
+  </section>
+
+  <!-- RESULTS -->
+  <section id="results" class="tab">
+    <div class="toolbar">
+      <label>Opening <select id="resJob"></select></label>
+      <button id="reopenBtn">Reopen for applications</button>
+      <button id="closeBtn" class="primary">Close &amp; screen</button>
+      <span id="runMsg" class="muted"></span>
+    </div>
+    <div id="resultList"></div>
+  </section>
+
+  <!-- BIAS -->
+  <section id="bias" class="tab">
+    <div class="toolbar">
+      <label>Opening <select id="biasJob"></select></label>
+      <label>Stage <select id="biasStage"><option>recommended</option><option>shortlisted</option><option>advanced</option></select></label>
+    </div>
+    <p class="muted">Four-fifths rule (UGESP): a group's selection rate below 80% of the highest group's rate is flagged. A two-proportion z-test (p &lt; 0.05) separates real adverse impact from small-sample noise.</p>
+    <div id="biasOut"></div>
+  </section>
+
+  <!-- AUDIT -->
+  <section id="audit" class="tab">
+    <div class="toolbar">
+      <label>Opening <select id="auditJob"><option value="">All</option></select></label>
+      <a id="auditCsv" class="button" href="/api/audit/export.csv">Export CSV</a>
+    </div>
+    <div id="auditOut"></div>
+  </section>
+</main>
+<div id="toast"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>
