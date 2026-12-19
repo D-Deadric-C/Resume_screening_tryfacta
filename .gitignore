@@ -7,3 +7,5 @@ sample_data/generated/
 .vault_key
 .claude/
 CLAUDE.md
+.model_cache/
+.render_db_url

@@ -2,6 +2,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -12,6 +13,16 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql+psycopg://screening:screening@localhost:5433/screening"
     vault_key: str = ""
+    model_cache_dir: str = str(ROOT / ".model_cache")   # embedding model files (baked in at build)
+
+    @field_validator("database_url")
+    @classmethod
+    def _psycopg_driver(cls, v: str) -> str:
+        # Hosts (Render, Heroku...) give postgres:// or postgresql://; SQLAlchemy needs the driver.
+        for prefix in ("postgres://", "postgresql://"):
+            if v.startswith(prefix):
+                return "postgresql+psycopg://" + v[len(prefix):]
+        return v
 
     embedding_backend: str = "fastembed"          # "fastembed" | "hash"
     embedding_model: str = "BAAI/bge-small-en-v1.5"
