@@ -103,15 +103,19 @@ def run_screening(db: Session, job: Job, actor: str = "system") -> dict:
         enriched.append({**r, "code": c.code, "total_years": c.total_years, "badges": badges,
                          "knockout_pass": ko_pass, "knockout_reasons": ko_reasons})
 
+    # Knockout passers first, so the LLM budget (top N) goes to candidates who can be hired.
+    enriched.sort(key=lambda r: (r["knockout_pass"], r["semantic_score"]), reverse=True)
     job_ctx = {"title": job.title, "description": job.description, "requirements": job.requirements}
     assessments = assess_all(job_ctx, enriched)
 
     rows = []
-    for r, a in zip(enriched, assessments):
+    for i, (r, a) in enumerate(zip(enriched, assessments)):
         v = verification_score(r["badges"])
+        r["llm_reviewed"] = i < s.llm_top_n   # stage 2 of the cascade: sent for LLM review
         rows.append((r, a, v, fuse(a["score"], r["semantic_score"], v)))
-    # Knockout passers first, then by fused score.
-    rows.sort(key=lambda x: (x[0]["knockout_pass"], x[3]), reverse=True)
+    # Knockout passers first; then the LLM-reviewed top N (the rerank only reorders inside
+    # that group, so the cheaper scorer can never jump above it); then by fused score.
+    rows.sort(key=lambda x: (x[0]["knockout_pass"], x[0]["llm_reviewed"], x[3]), reverse=True)
 
     # A re-screen must never wipe a human decision already made.
     decided = {"advanced", "rejected"}

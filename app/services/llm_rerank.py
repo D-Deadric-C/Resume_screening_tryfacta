@@ -6,6 +6,7 @@ If Gemini is disabled / unreachable / returns invalid JSON, a deterministic fall
 the result is marked `scored_by: "fallback"` so the audit trail is honest.
 """
 import logging
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 import httpx
@@ -146,8 +147,13 @@ def assess_one(job: dict, cand: dict) -> dict:
                              "responseSchema": _GEMINI_SCHEMA},
     }
     try:
-        r = httpx.post(GEMINI_URL.format(model=s.llm_model), json=body, timeout=60,
-                       headers={"x-goog-api-key": s.gemini_api_key})
+        for attempt in range(3):
+            r = httpx.post(GEMINI_URL.format(model=s.llm_model), json=body, timeout=60,
+                           headers={"x-goog-api-key": s.gemini_api_key})
+            # 429 = quota/rate limit (free tier), 503 = model overloaded: wait and retry.
+            if r.status_code not in (429, 503):
+                break
+            time.sleep(4 * (attempt + 1))
         if r.status_code != 200:
             log.warning("Gemini API error %s for %s: %s; using fallback", r.status_code, cand["code"], r.text[:200])
             return fallback_assessment(job, cand)
@@ -162,5 +168,9 @@ def assess_one(job: dict, cand: dict) -> dict:
 
 
 def assess_all(job: dict, cands: list[dict]) -> list[dict]:
+    """LLM-score the top `llm_top_n` of the shortlist (keeps cost and free-tier quota in check);
+    the rest get the deterministic rubric. `cands` arrive in semantic-rank order."""
+    n = get_settings().llm_top_n
     with ThreadPoolExecutor(max_workers=get_settings().llm_max_workers) as pool:
-        return list(pool.map(lambda c: assess_one(job, c), cands))
+        top = list(pool.map(lambda c: assess_one(job, c), cands[:n]))
+    return top + [fallback_assessment(job, c) for c in cands[n:]]

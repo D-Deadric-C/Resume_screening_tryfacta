@@ -18,9 +18,10 @@ class Settings(BaseSettings):
     embedding_dim: int = 384
 
     llm_enabled: bool = True
-    llm_model: str = "gemini-2.5-flash"
+    llm_model: str = "gemini-3.5-flash-lite"
     gemini_api_key: str = ""
-    llm_max_workers: int = 5
+    llm_max_workers: int = 3
+    llm_top_n: int = 10          # cascade: only the top N by semantic score get LLM review
 
     w_llm: float = 0.4
     w_semantic: float = 0.4
