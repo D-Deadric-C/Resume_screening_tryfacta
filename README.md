@@ -6,6 +6,21 @@ context — not keywords** — using embeddings, exact vector search and an LLM 
 meeting the rules that make US hiring AI different: anti-discrimination law, bias audits,
 candidate notice, human decisions and an audit trail.
 
+**Live demo:** https://fair-screening.onrender.com &nbsp;·&nbsp; API docs: https://fair-screening.onrender.com/docs
+<br><sub>Free hosting: the first visit after ~15 idle minutes takes about a minute to wake up. All candidate data is synthetic.</sub>
+
+### Tech stack and skills
+
+| Area | Used here |
+|---|---|
+| Backend | Python 3.12, FastAPI, Pydantic, SQLAlchemy 2 |
+| Database | PostgreSQL + pgvector (exact cosine search, one store for data and vectors) |
+| AI / NLP | Local embeddings (BAAI/bge-small via fastembed/ONNX), structure-aware chunking, semantic retrieval, LLM reranking with Gemini structured JSON output, rubric design and calibration |
+| Responsible AI | PII blinding, encrypted identity vault (Fernet), human-in-the-loop decisions, four-fifths adverse-impact audit with significance test, append-only audit log |
+| Engineering | Rule-based verification (NPI check digit, OIG exclusion list, license expiry), LLM answer caching, rate-limit retry with time budget, row locking for concurrent runs |
+| Frontend | Vanilla HTML/CSS/JavaScript, no build step |
+| DevOps | Docker Compose, Render Blueprint (infrastructure as code), pytest |
+
 > **Pitch:** *Not just AI ranking — verified, explainable, auditable hiring built for US federal and healthcare compliance.*
 
 ---
