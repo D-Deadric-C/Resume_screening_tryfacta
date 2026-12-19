@@ -81,6 +81,9 @@ def run_screening(db: Session, job: Job, actor: str = "system") -> dict:
     if not job.requirements:
         raise ValueError("Job has no requirements to screen against.")
 
+    # Row lock on the job: a second Close & screen for the same job (double click, two tabs)
+    # waits here until the first one commits, instead of both inserting results.
+    db.execute(select(Job.id).where(Job.id == job.id).with_for_update())
     db.execute(delete(ScreeningResult).where(ScreeningResult.job_id == job.id))
     cands = {c.id: c for c in db.scalars(select(Candidate).where(Candidate.job_id == job.id))}
     # Candidates who asked for an ADA accommodation are routed to human review, not AI scoring.

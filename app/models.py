@@ -144,3 +144,14 @@ class AuditLog(Base):
     job_id: Mapped[int | None] = mapped_column(Integer, index=True)
     subject: Mapped[str | None] = mapped_column(String(40))
     details: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class LLMCache(Base):
+    """Saved LLM answers. Key = sha256(model + rubric + system prompt + candidate prompt), so a
+    hit means the exact same input: re-screening reuses the answer instead of calling again.
+    Holds blinded output only (codes, no PII); rows go when the input changes (new key)."""
+    __tablename__ = "llm_cache"
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    model: Mapped[str] = mapped_column(String(80))
+    output: Mapped[dict] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

@@ -21,7 +21,7 @@ class Settings(BaseSettings):
     llm_model: str = "gemini-3.5-flash-lite"
     gemini_api_key: str = ""
     llm_max_workers: int = 3
-    llm_top_n: int = 10          # cascade: only the top N by semantic score get LLM review
+    llm_top_n: int = 50          # LLM reviews the top N of the shortlist (50 = whole shortlist)
 
     w_llm: float = 0.4
     w_semantic: float = 0.4

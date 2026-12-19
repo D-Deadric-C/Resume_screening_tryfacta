@@ -5,7 +5,9 @@ Output: validated JSON (score 0-100, per-requirement verdicts citing chunk ids, 
 If Gemini is disabled / unreachable / returns invalid JSON, a deterministic fallback scorer is used and
 the result is marked `scored_by: "fallback"` so the audit trail is honest.
 """
+import hashlib
 import logging
+import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -133,6 +135,40 @@ def _warn_once(msg: str) -> None:
         log.warning(msg)
 
 
+def _cache_key(model: str, prompt: str) -> str:
+    return hashlib.sha256("\x1f".join([model, RUBRIC_VERSION, SYSTEM_PROMPT, prompt]).encode()).hexdigest()
+
+
+def _cache_get(key: str) -> dict | None:
+    from app.db import SessionLocal
+    from app.models import LLMCache
+    with SessionLocal() as db:
+        row = db.get(LLMCache, key)
+        return dict(row.output) if row else None
+
+
+def _cache_put(key: str, model: str, out: dict) -> None:
+    from sqlalchemy.dialects.postgresql import insert
+
+    from app.db import SessionLocal
+    from app.models import LLMCache
+    with SessionLocal() as db:
+        db.execute(insert(LLMCache).values(key=key, model=model, output=out).on_conflict_do_nothing())
+        db.commit()
+
+
+def _retry_delay(r: httpx.Response, attempt: int) -> float:
+    """Seconds to wait before retrying. Gemini 429s say how long in RetryInfo.retryDelay."""
+    try:
+        for d in r.json()["error"].get("details", []):
+            m = re.fullmatch(r"([\d.]+)s", str(d.get("retryDelay", "")))
+            if m:
+                return min(float(m.group(1)), 60.0) + 1
+    except Exception:
+        pass
+    return 4.0 * (attempt + 1)
+
+
 def assess_one(job: dict, cand: dict) -> dict:
     s = get_settings()
     if not s.llm_enabled:
@@ -140,20 +176,25 @@ def assess_one(job: dict, cand: dict) -> dict:
     if not s.gemini_api_key:
         _warn_once("GEMINI_API_KEY not set - using deterministic fallback scorer.")
         return fallback_assessment(job, cand)
+    prompt = _build_prompt(job, cand)
+    key = _cache_key(s.llm_model, prompt)
+    cached = _cache_get(key)
+    if cached:
+        return cached
     body = {
         "systemInstruction": {"parts": [{"text": SYSTEM_PROMPT}]},
-        "contents": [{"role": "user", "parts": [{"text": _build_prompt(job, cand)}]}],
+        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
         "generationConfig": {"temperature": 0, "responseMimeType": "application/json",
                              "responseSchema": _GEMINI_SCHEMA},
     }
     try:
-        for attempt in range(3):
+        for attempt in range(6):
             r = httpx.post(GEMINI_URL.format(model=s.llm_model), json=body, timeout=60,
                            headers={"x-goog-api-key": s.gemini_api_key})
             # 429 = quota/rate limit (free tier), 503 = model overloaded: wait and retry.
             if r.status_code not in (429, 503):
                 break
-            time.sleep(4 * (attempt + 1))
+            time.sleep(_retry_delay(r, attempt))
         if r.status_code != 200:
             log.warning("Gemini API error %s for %s: %s; using fallback", r.status_code, cand["code"], r.text[:200])
             return fallback_assessment(job, cand)
@@ -164,12 +205,13 @@ def assess_one(job: dict, cand: dict) -> dict:
         return fallback_assessment(job, cand)
     out["score"] = max(0, min(100, out["score"]))
     out.update(scored_by=s.llm_model, rubric_version=RUBRIC_VERSION)
+    _cache_put(key, s.llm_model, out)   # only successful answers are saved
     return out
 
 
 def assess_all(job: dict, cands: list[dict]) -> list[dict]:
-    """LLM-score the top `llm_top_n` of the shortlist (keeps cost and free-tier quota in check);
-    the rest get the deterministic rubric. `cands` arrive in semantic-rank order."""
+    """LLM-score the top `llm_top_n` of the shortlist (default: all of it); any rest get the
+    deterministic rubric. `cands` arrive knockout-passers first, then by semantic score."""
     n = get_settings().llm_top_n
     with ThreadPoolExecutor(max_workers=get_settings().llm_max_workers) as pool:
         top = list(pool.map(lambda c: assess_one(job, c), cands[:n]))

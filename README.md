@@ -200,11 +200,12 @@ If credentials are missing, the call fails or the model declines, the determinis
 scores the candidate instead. The audit trail records which scorer ran, plus the rubric and
 model versions.
 
-**Cascade (top-N review).** Only the top `LLM_TOP_N` (default 10) knockout-passing candidates by
-semantic score are sent to Gemini; the rerank reorders inside that group, and everyone else stays
-below it with the deterministic rubric. This keeps a screening at ~10 s and inside free-tier quota,
-and stops a cheaper scorer from jumping above an LLM-reviewed candidate. 429/503 responses are
-retried with backoff before falling back.
+**Every shortlisted candidate gets LLM review, with a cache.** Each answer is saved in `llm_cache`
+under sha256(model + rubric + system prompt + candidate prompt). The prompt depends only on that
+candidate's blinded evidence and the job, so a re-screen reuses the saved answer: same input, same
+score, zero API calls. Only new applicants cost a call (a live upload is ~10 s). Free-tier 429s are
+retried after the delay Gemini asks for; 503s back off. `LLM_TOP_N` can cap reviews if needed.
+A row lock on the job stops two concurrent "Close & screen" runs from doubling results.
 
 ### 3.9 Score fusion
 `final = 0.4·LLM + 0.4·semantic + 0.2·verification` (weights are configurable). The semantic
@@ -336,7 +337,7 @@ All settings live in `.env` (see `.env.example`).
 | `EMBEDDING_MODEL` / `EMBEDDING_DIM` | `BAAI/bge-small-en-v1.5` / `384` | Changing these requires resetting the DB and re-indexing |
 | `LLM_ENABLED` / `LLM_MODEL` | `true` / `gemini-3.5-flash-lite` | LLM rerank (falls back automatically when unavailable) |
 | `GEMINI_API_KEY` | *(empty)* | Google AI Studio key; empty = deterministic fallback |
-| `LLM_TOP_N` / `LLM_MAX_WORKERS` | `10` / `3` | Candidates sent to Gemini per screening / parallel calls |
+| `LLM_TOP_N` / `LLM_MAX_WORKERS` | `50` / `3` | Candidates sent to Gemini per screening / parallel calls |
 | `W_LLM`, `W_SEMANTIC`, `W_VERIFICATION` | `0.4`, `0.4`, `0.2` | Fusion weights |
 | `VERIFY_ONLINE` | `false` | Live NPPES NPI Registry lookups |
 | `LEIE_CSV_PATH` | `sample_data/leie_demo.csv` | OIG exclusion list. Download the real one from oig.hhs.gov (LEIE database); it uses the same columns. |
